@@ -1,33 +1,29 @@
-# Render Blueprint: creates the website, its PostgreSQL database and a disk for uploaded images.
-# Render → New → Blueprint → select this repository. You will be asked for ADMIN_PIN and the AI keys.
+# Render Blueprint (free plan). Render → New → Blueprint → select this repository.
+# The database is not created here: make a free PostgreSQL database at neon.tech and paste
+# its connection string into DATABASE_URL when Render asks. Uploaded images are stored in
+# that database, so no paid disk is needed.
 services:
   - type: web
     name: axiom
     runtime: node
-    plan: starter            # a paid plan is required for the persistent disk (uploaded images)
+    plan: free               # sleeps after 15 minutes without visitors; first visit then takes ~1 minute
     buildCommand: npm ci && npm run build
     startCommand: npx prisma migrate deploy && npm run db:seed && npm start
     healthCheckPath: /
-    disk:
-      name: uploads
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
-      - key: DATABASE_URL
-        fromDatabase: { name: axiom-db, property: connectionString }
+      - key: DATABASE_URL       # Neon connection string (postgresql://...?sslmode=require)
+        sync: false
+      - key: ADMIN_PIN          # your admin PIN, 8–16 digits
+        sync: false
       - key: AUTH_SECRET
         generateValue: true
       - key: CRON_SECRET
         generateValue: true
-      - key: UPLOAD_DIR
-        value: /var/data/uploads
-      - key: ADMIN_PIN          # your admin PIN, 8–16 digits (asked during setup)
+      - key: OPENAI_API_KEY     # optional: leave empty if you don't have one
         sync: false
-      - key: OPENAI_API_KEY
+      - key: GEMINI_API_KEY     # optional
         sync: false
-      - key: GEMINI_API_KEY
-        sync: false
-      - key: ANTHROPIC_API_KEY
+      - key: ANTHROPIC_API_KEY  # optional
         sync: false
       - key: OPENAI_MODEL
         value: gpt-4o
@@ -35,7 +31,3 @@ services:
         value: gemini-2.5-flash
       - key: ANTHROPIC_MODEL
         value: claude-sonnet-5-5
-
-databases:
-  - name: axiom-db
-    plan: basic-256mb

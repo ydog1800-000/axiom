@@ -153,3 +153,41 @@ describe("memory isolation & retrieval", () => {
     expect(all.map((m) => m.content)).toEqual(["The user's name is Alexander."]);
   });
 });
+
+describe("image storage", () => {
+  const png = async () => {
+    const sharp = (await import("sharp")).default;
+    const buf = await sharp({ create: { width: 40, height: 30, channels: 3, background: "#3366ff" } }).png().toBuffer();
+    return new File([new Uint8Array(buf)], "test.png", { type: "image/png" });
+  };
+
+  it("stores images in the database when UPLOAD_DIR is not set, owner-only", async () => {
+    const { storeImage, loadImage, deleteImage } = await import("@/lib/uploads/service");
+    const saved = process.env.UPLOAD_DIR;
+    delete process.env.UPLOAD_DIR;
+    try {
+      const { user } = await member(5);
+      const { user: other } = await member(5);
+      const f = await storeImage(user.id, await png());
+      expect(f).toMatchObject({ mimeType: "image/png", width: 40, height: 30 });
+      expect(f).not.toHaveProperty("data");
+      expect(await prisma.uploadedFileData.count({ where: { fileId: f.id } })).toBe(1);
+      const { data } = await loadImage(user.id, f.id);
+      expect(data.subarray(1, 4).toString("ascii")).toBe("PNG");
+      await expect(loadImage(other.id, f.id)).rejects.toMatchObject({ status: 404 });
+      await deleteImage(user.id, f.id);
+      expect(await prisma.uploadedFileData.count({ where: { fileId: f.id } })).toBe(0);
+    } finally {
+      if (saved !== undefined) process.env.UPLOAD_DIR = saved;
+    }
+  });
+
+  it("stores images on disk when UPLOAD_DIR is set", async () => {
+    const { storeImage, loadImage } = await import("@/lib/uploads/service");
+    expect(process.env.UPLOAD_DIR).toBeTruthy();
+    const { user } = await member(5);
+    const f = await storeImage(user.id, await png());
+    expect(await prisma.uploadedFileData.count({ where: { fileId: f.id } })).toBe(0);
+    expect((await loadImage(user.id, f.id)).data.length).toBeGreaterThan(0);
+  });
+});

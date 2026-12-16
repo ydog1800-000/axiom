@@ -37,7 +37,8 @@ export const env = {
     get model() { return str("ANTHROPIC_MODEL", "claude-sonnet-5-5"); },
   },
   get memoryProvider() { return str("MEMORY_PROVIDER").toLowerCase(); },
-  get uploadDir() { return str("UPLOAD_DIR", "./storage/uploads"); },
+  /** Empty → images are stored in the database. */
+  get uploadDir() { return str("UPLOAD_DIR"); },
   get maxUploadBytes() {
     const mb = Number(str("MAX_UPLOAD_MB", "8"));
     return Math.max(1, Math.min(25, Number.isFinite(mb) ? mb : 8)) * 1024 * 1024;

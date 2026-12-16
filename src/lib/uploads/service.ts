@@ -24,6 +24,11 @@ export function sniffImage(buf: Buffer): Mime | null {
   return null;
 }
 
+/** Images go to disk when UPLOAD_DIR is set, otherwise into the database. */
+function useDisk() {
+  return env.uploadDir !== "";
+}
+
 function root() {
   return path.resolve(env.uploadDir);
 }
@@ -66,9 +71,11 @@ export async function storeImage(userId: string, file: File) {
 
   const ext = mime === "image/jpeg" ? "jpg" : mime === "image/webp" ? "webp" : "png";
   const storageKey = `${userId}/${randomToken(18)}.${ext}`;
-  const full = safePath(storageKey);
-  await mkdir(path.dirname(full), { recursive: true, mode: 0o700 });
-  await writeFile(full, out.data, { mode: 0o600 });
+  if (useDisk()) {
+    const full = safePath(storageKey);
+    await mkdir(path.dirname(full), { recursive: true, mode: 0o700 });
+    await writeFile(full, out.data, { mode: 0o600 });
+  }
 
   const originalName = (file.name || "image").replace(/[^\w.\- ()]/g, "_").slice(0, 200);
   return prisma.uploadedFile.create({
@@ -81,6 +88,7 @@ export async function storeImage(userId: string, file: File) {
       width: out.info.width,
       height: out.info.height,
       sha256: sha256(out.data),
+      ...(useDisk() ? {} : { blob: { create: { data: new Uint8Array(out.data) } } }),
     },
     select: { id: true, originalName: true, mimeType: true, sizeBytes: true, width: true, height: true },
   });
@@ -88,9 +96,14 @@ export async function storeImage(userId: string, file: File) {
 
 /** Load a file, enforcing ownership. */
 export async function loadImage(userId: string, fileId: string) {
-  const row = await prisma.uploadedFile.findFirst({ where: { id: fileId, userId } });
-  if (!row) throw new HttpError(404, "not_found", "File not found");
-  const data = await readFile(safePath(row.storageKey));
+  const found = await prisma.uploadedFile.findFirst({ where: { id: fileId, userId }, include: { blob: true } });
+  if (!found) throw new HttpError(404, "not_found", "File not found");
+  const { blob, ...row } = found;
+  if (blob) return { row, data: Buffer.from(blob.data) };
+  if (!useDisk()) throw new HttpError(404, "not_found", "File not found");
+  const data = await readFile(safePath(row.storageKey)).catch(() => {
+    throw new HttpError(404, "not_found", "File not found");
+  });
   return { row, data };
 }
 
@@ -98,7 +111,7 @@ export async function deleteImage(userId: string, fileId: string) {
   const row = await prisma.uploadedFile.findFirst({ where: { id: fileId, userId, messageId: null } });
   if (!row) throw new HttpError(404, "not_found", "File not found");
   await prisma.uploadedFile.delete({ where: { id: row.id } });
-  await unlink(safePath(row.storageKey)).catch(() => {});
+  if (useDisk()) await unlink(safePath(row.storageKey)).catch(() => {});
 }
 
 /** Remove files that were uploaded but never attached to a message (older than a day). */
@@ -106,7 +119,7 @@ export async function pruneOrphanUploads() {
   const old = await prisma.uploadedFile.findMany({ where: { messageId: null, createdAt: { lt: new Date(Date.now() - 86_400_000) } }, take: 200 });
   for (const f of old) {
     await prisma.uploadedFile.delete({ where: { id: f.id } });
-    await unlink(safePath(f.storageKey)).catch(() => {});
+    if (useDisk()) await unlink(safePath(f.storageKey)).catch(() => {});
   }
   return old.length;
 }

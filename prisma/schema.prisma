@@ -302,10 +302,20 @@ model UploadedFile {
   height       Int
   sha256       String   @db.VarChar(64)
   createdAt    DateTime @default(now())
+  blob         UploadedFileData?
 
   @@index([userId, createdAt])
   @@index([messageId])
   @@map("uploaded_files")
+}
+
+/// Image bytes, used when UPLOAD_DIR is not set (e.g. hosts without a persistent disk).
+model UploadedFileData {
+  fileId String       @id
+  file   UploadedFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  data   Bytes
+
+  @@map("uploaded_file_data")
 }
 
 model UsageLog {
