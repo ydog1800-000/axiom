@@ -1,0 +1,370 @@
+// Axiom — database schema
+// All user-owned data (conversations, messages, memories, files, credits)
+// hangs off `User.id` and is always queried with an explicit owner filter.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserKind {
+  MEMBER
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum AccessCodeStatus {
+  ACTIVE
+  DISABLED
+  REVOKED
+}
+
+enum SessionKind {
+  USER
+  ADMIN
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+enum MessageStatus {
+  COMPLETE
+  ERROR
+}
+
+enum AiProvider {
+  OPENAI
+  GEMINI
+  ANTHROPIC
+  MOCK
+}
+
+enum CreditTxType {
+  INITIAL
+  WEEKLY_ALLOCATION
+  ADMIN_ADD
+  ADMIN_REMOVE
+  ADMIN_RESET_WEEKLY
+  ALLOWANCE_CHANGE
+  USAGE
+}
+
+enum MemoryCategory {
+  IDENTITY
+  PREFERENCE
+  PROJECT
+  FACT
+  GOAL
+}
+
+enum MemorySource {
+  RULES
+  MODEL
+  MANUAL
+}
+
+enum UsageStatus {
+  SUCCESS
+  ERROR
+  REJECTED
+}
+
+/// A person who can use the AI workspace. Admins also get a User row
+/// (kind = ADMIN) so conversations/memories are modelled uniformly.
+model User {
+  id               String        @id @default(cuid())
+  kind             UserKind      @default(MEMBER)
+  firstName        String        @db.VarChar(80)
+  lastName         String        @db.VarChar(80)
+  username         String?       @unique @db.VarChar(40)
+  notes            String?       @db.VarChar(2000)
+  status           AccountStatus @default(ACTIVE)
+  accessExpiresAt  DateTime?
+  createdByAdminId String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  admin         AdminAccount?      @relation("AdminProfile")
+  accessCodes   AccessCode[]
+  balance       CreditBalance?
+  transactions  CreditTransaction[]
+  allocations   WeeklyAllocation[]
+  conversations Conversation[]
+  memories      Memory[]
+  files         UploadedFile[]
+  usage         UsageLog[]
+  sessions      Session[]
+
+  @@index([kind, status])
+  @@index([lastName, firstName])
+  @@map("users")
+}
+
+/// Administrator credentials. The PIN is stored only as a scrypt hash.
+model AdminAccount {
+  id             String    @id @default(cuid())
+  userId         String    @unique
+  user           User      @relation("AdminProfile", fields: [userId], references: [id], onDelete: Cascade)
+  label          String    @db.VarChar(80)
+  pinHash        String
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  sessions  Session[]
+  auditLogs AuditLog[]
+
+  @@map("admin_accounts")
+}
+
+/// Access codes for members. `lookupHash` is an HMAC-SHA256 (keyed with a
+/// server-side pepper) used for indexed lookup; `secretHash` is a salted
+/// scrypt hash that is verified on every login. The plain code is never stored.
+model AccessCode {
+  id         String           @id @default(cuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lookupHash String           @unique
+  secretHash String
+  last4      String           @db.VarChar(4)
+  status     AccessCodeStatus @default(ACTIVE)
+  expiresAt  DateTime?
+  lastUsedAt DateTime?
+  disabledAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime         @default(now())
+
+  sessions Session[]
+
+  @@index([userId, status])
+  @@map("access_codes")
+}
+
+/// Server-side session. The cookie carries a random token; only its SHA-256
+/// is stored, so a database leak does not leak usable sessions.
+model Session {
+  id           String      @id @default(cuid())
+  tokenHash    String      @unique
+  kind         SessionKind
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  adminId      String?
+  admin        AdminAccount? @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  accessCodeId String?
+  accessCode   AccessCode? @relation(fields: [accessCodeId], references: [id], onDelete: Cascade)
+  ipHash       String?
+  userAgent    String?     @db.VarChar(300)
+  createdAt    DateTime    @default(now())
+  lastSeenAt   DateTime    @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// Live credit balance. `weeklyBalance` is refilled to `weeklyAllowance` on
+/// every weekly reset (unused weekly credits expire); `bonusBalance` holds the
+/// initial grant and admin top-ups and never expires. Spending draws from the
+/// weekly bucket first.
+model CreditBalance {
+  userId          String   @id
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  weeklyBalance   Int      @default(0)
+  bonusBalance    Int      @default(0)
+  weeklyAllowance Int      @default(0)
+  totalUsed       Int      @default(0)
+  periodStart     DateTime
+  nextResetAt     DateTime
+  updatedAt       DateTime @updatedAt
+
+  @@index([nextResetAt])
+  @@map("credit_balances")
+}
+
+/// Immutable ledger of every balance change.
+model CreditTransaction {
+  id            String       @id @default(cuid())
+  userId        String
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type          CreditTxType
+  amount        Int
+  weeklyAfter   Int
+  bonusAfter    Int
+  reason        String?      @db.VarChar(300)
+  adminId       String?
+  usageLogId    String?      @unique
+  usageLog      UsageLog?    @relation(fields: [usageLogId], references: [id], onDelete: SetNull)
+  createdAt     DateTime     @default(now())
+
+  @@index([userId, createdAt])
+  @@index([type, createdAt])
+  @@map("credit_transactions")
+}
+
+/// One row per user per weekly period, recorded when the period's allowance
+/// is granted.
+model WeeklyAllocation {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  periodStart DateTime
+  periodEnd   DateTime
+  allowance   Int
+  expired     Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, periodStart])
+  @@map("weekly_allocations")
+}
+
+model Conversation {
+  id        String      @id @default(cuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String      @default("New conversation") @db.VarChar(120)
+  provider  AiProvider?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  messages Message[]
+  usage    UsageLog[]
+
+  @@index([userId, updatedAt])
+  @@map("conversations")
+}
+
+model Message {
+  id             String        @id @default(cuid())
+  conversationId String
+  conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           MessageRole
+  content        String        @db.Text
+  status         MessageStatus @default(COMPLETE)
+  provider       AiProvider?
+  model          String?       @db.VarChar(100)
+  inputTokens    Int?
+  outputTokens   Int?
+  creditCost     Int?
+  createdAt      DateTime      @default(now())
+
+  attachments UploadedFile[]
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+/// Long-term memory items, extracted from conversations or added by hand.
+model Memory {
+  id                   String         @id @default(cuid())
+  userId               String
+  user                 User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category             MemoryCategory
+  content              String         @db.VarChar(500)
+  normalized           String         @db.VarChar(500)
+  importance           Int            @default(3)
+  source               MemorySource   @default(RULES)
+  sourceConversationId String?
+  accessCount          Int            @default(0)
+  lastAccessedAt       DateTime?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  @@unique([userId, normalized])
+  @@index([userId, category])
+  @@map("memories")
+}
+
+model UploadedFile {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messageId    String?
+  message      Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  storageKey   String   @unique
+  originalName String   @db.VarChar(200)
+  mimeType     String   @db.VarChar(50)
+  sizeBytes    Int
+  width        Int
+  height       Int
+  sha256       String   @db.VarChar(64)
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([messageId])
+  @@map("uploaded_files")
+}
+
+model UsageLog {
+  id             String        @id @default(cuid())
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId String?
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  provider       AiProvider
+  model          String        @db.VarChar(100)
+  inputTokens    Int           @default(0)
+  outputTokens   Int           @default(0)
+  imageCount     Int           @default(0)
+  creditCost     Int           @default(0)
+  latencyMs      Int           @default(0)
+  status         UsageStatus
+  errorCode      String?       @db.VarChar(80)
+  isAdmin        Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+
+  transaction CreditTransaction?
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([provider, createdAt])
+  @@map("usage_logs")
+}
+
+/// Admin actions and security-relevant events, shown as "Recent activity".
+model AuditLog {
+  id           String        @id @default(cuid())
+  adminId      String?
+  admin        AdminAccount? @relation(fields: [adminId], references: [id], onDelete: SetNull)
+  targetUserId String?
+  action       String        @db.VarChar(60)
+  details      Json?
+  createdAt    DateTime      @default(now())
+
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+/// Fixed-window rate-limit counters (database backed so limits hold across
+/// tabs, processes and server instances).
+model RateLimitBucket {
+  key         String   @id @db.VarChar(200)
+  count       Int
+  windowStart DateTime
+  expiresAt   DateTime
+
+  @@index([expiresAt])
+  @@map("rate_limit_buckets")
+}
+
+/// Runtime-configurable settings (credit costs, reset schedule, ...).
+model AppSetting {
+  key       String   @id @db.VarChar(80)
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  @@map("app_settings")
+}

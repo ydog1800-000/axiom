@@ -1,0 +1,97 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+
+  --color-ink: #14161a;
+  --color-ink-soft: #3d424b;
+  --color-mute: #6b7280;
+  --color-paper: #ffffff;
+  --color-mist: #f6f7f9;
+  --color-line: #e7e9ee;
+  --color-accent: #3b5bdb;
+  --color-accent-soft: #edf1ff;
+
+  /* dark app palette */
+  --color-night: #0b0d12;
+  --color-night-2: #11141b;
+  --color-night-3: #171b24;
+  --color-night-4: #1f2430;
+  --color-edge: #262c3a;
+  --color-fog: #9aa3b5;
+  --color-glow: #7c9cff;
+
+  --animate-float: float 14s ease-in-out infinite;
+  --animate-fade-up: fade-up 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-shake: shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  --animate-pop: pop 0.25s cubic-bezier(0.2, 0.7, 0.2, 1.3) both;
+
+  @keyframes float {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+    50% { transform: translate3d(0, -18px, 0) rotate(6deg); }
+  }
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes shake {
+    10%, 90% { transform: translateX(-1px); }
+    20%, 80% { transform: translateX(3px); }
+    30%, 50%, 70% { transform: translateX(-6px); }
+    40%, 60% { transform: translateX(6px); }
+  }
+  @keyframes pop {
+    from { transform: scale(0.6); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+  }
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body { font-feature-settings: "cv11", "ss01"; }
+
+/* Faint graph-paper texture used on the public site */
+.graph-paper {
+  background-image:
+    linear-gradient(to right, rgb(20 22 26 / 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(20 22 26 / 0.035) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.katex { font-size: 1.08em; }
+
+/* Dark scrollbars inside the app */
+.dark-scroll { scrollbar-width: thin; scrollbar-color: #2a3040 transparent; }
+.dark-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.dark-scroll::-webkit-scrollbar-thumb { background: #2a3040; border-radius: 8px; }
+
+/* Chat markdown tweaks */
+.chat-prose pre { background: transparent; padding: 0; margin: 0; }
+.chat-prose :where(code):not(:where(pre code)) {
+  background: rgb(255 255 255 / 0.07);
+  border-radius: 6px;
+  padding: 0.15em 0.4em;
+  font-weight: 500;
+}
+.chat-prose :where(code):not(:where(pre code))::before,
+.chat-prose :where(code):not(:where(pre code))::after { content: none; }
+.chat-prose table { display: block; overflow-x: auto; }
+
+/* highlight.js — compact dark theme */
+.hljs { color: #d6deeb; }
+.hljs-comment, .hljs-quote { color: #6b7895; font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in { color: #c792ea; }
+.hljs-string, .hljs-attr, .hljs-template-tag { color: #addb67; }
+.hljs-number, .hljs-symbol, .hljs-bullet { color: #f78c6c; }
+.hljs-title, .hljs-section, .hljs-function .hljs-title { color: #82aaff; }
+.hljs-type, .hljs-class .hljs-title { color: #ffcb8b; }
+.hljs-variable, .hljs-params { color: #d6deeb; }
+.hljs-meta { color: #7fdbca; }
+.hljs-deletion { color: #ef5350; }
+.hljs-addition { color: #addb67; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

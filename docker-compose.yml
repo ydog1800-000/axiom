@@ -1,0 +1,28 @@
+# Local/self-hosted deployment: `docker compose up -d --build`
+# then create the admin once: `docker compose exec app npm run admin:set-pin`
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: axiom
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: axiom
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U axiom"]
+      interval: 5s
+      retries: 10
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://axiom:${POSTGRES_PASSWORD}@db:5432/axiom?schema=public
+      UPLOAD_DIR: /data/uploads
+    ports: ["3000:3000"]
+    volumes: [uploads:/data/uploads]
+volumes:
+  pgdata:
+  uploads:

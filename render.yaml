@@ -1,0 +1,41 @@
+# Render Blueprint: creates the website, its PostgreSQL database and a disk for uploaded images.
+# Render → New → Blueprint → select this repository. You will be asked for ADMIN_PIN and the AI keys.
+services:
+  - type: web
+    name: axiom
+    runtime: node
+    plan: starter            # a paid plan is required for the persistent disk (uploaded images)
+    buildCommand: npm ci && npm run build
+    startCommand: npx prisma migrate deploy && npm run db:seed && npm start
+    healthCheckPath: /
+    disk:
+      name: uploads
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase: { name: axiom-db, property: connectionString }
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      - key: ADMIN_PIN          # your admin PIN, 8–16 digits (asked during setup)
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4o
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: ANTHROPIC_MODEL
+        value: claude-sonnet-5-5
+
+databases:
+  - name: axiom-db
+    plan: basic-256mb
